@@ -1,0 +1,5 @@
+DISCORD_TOKEN = "None"
+MASTER_SHEET = "None"
+ROBLOX_API = "None"
+
+PATH_TO_GOOGLE_CREDENTIALS = "credentials.json"
