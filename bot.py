@@ -34,8 +34,13 @@ class Bot(commands.Bot):
     async def setup_hook(self):
         for cog in COGS:
             await self.load_extension(f"cogs.{cog}")
-        await self.tree.sync()
+        synced = await self.tree.sync()
+        logging.info("Synced %d commands for application %s", len(synced), self.application_id)
         await self.fill_permissions()
+
+    async def on_ready(self):
+        servers = ", ".join(f"{g.name} ({g.id})" for g in self.guilds) or "NONE"
+        logging.info("Logged in as %s. Servers: %s", self.user, servers)
 
     async def fill_permissions(self):
         have = {r["Command"] for r in await db.rows("Permissions")}

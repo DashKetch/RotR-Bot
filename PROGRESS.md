@@ -52,3 +52,6 @@ Syncing ranks into the game, group moderation, inspections notifier, schedule up
 
 ### 0.2.1 (2026-12-27)
 - Fixed `setup_sheet.py` stopping on Google's write limit (429): it now waits, retries and uses fewer writes
+
+### 0.2.2 (2026-12-27)
+- Startup now logs the number of synced commands and the servers the bot is in
