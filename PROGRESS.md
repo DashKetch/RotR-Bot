@@ -55,3 +55,6 @@ Syncing ranks into the game, group moderation, inspections notifier, schedule up
 
 ### 0.2.2 (2026-12-27)
 - Startup now logs the number of synced commands and the servers the bot is in
+
+### 0.2.3 (2026-12-27)
+- Commands now sync to each server after login, and when the bot joins a new one, so they appear at once

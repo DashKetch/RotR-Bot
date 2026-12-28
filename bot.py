@@ -31,16 +31,35 @@ class Bot(commands.Bot):
         super().__init__(command_prefix=commands.when_mentioned, intents=intents, tree_cls=Tree,
                          allowed_mentions=discord.AllowedMentions.none())
 
+    synced_once = False
+
     async def setup_hook(self):
         for cog in COGS:
             await self.load_extension(f"cogs.{cog}")
-        synced = await self.tree.sync()
-        logging.info("Synced %d commands for application %s", len(synced), self.application_id)
         await self.fill_permissions()
 
+    async def sync_guild(self, guild):
+        """Per-server commands show up immediately, unlike global ones."""
+        try:
+            self.tree.copy_global_to(guild=guild)
+            synced = await self.tree.sync(guild=guild)
+            logging.info("Synced %d commands to %s (%s)", len(synced), guild.name, guild.id)
+        except discord.Forbidden:
+            logging.error("No access to add commands in %s. Re-invite with the applications.commands scope.", guild.name)
+        except discord.HTTPException:
+            logging.exception("Command sync failed in %s", guild.name)
+
     async def on_ready(self):
-        servers = ", ".join(f"{g.name} ({g.id})" for g in self.guilds) or "NONE"
-        logging.info("Logged in as %s. Servers: %s", self.user, servers)
+        logging.info("Logged in as %s (application %s), in %d server(s)", self.user, self.application_id, len(self.guilds))
+        if self.synced_once:
+            return
+        self.synced_once = True
+        await self.http.bulk_upsert_global_commands(self.application_id, [])
+        for guild in self.guilds:
+            await self.sync_guild(guild)
+
+    async def on_guild_join(self, guild):
+        await self.sync_guild(guild)
 
     async def fill_permissions(self):
         have = {r["Command"] for r in await db.rows("Permissions")}
