@@ -1,0 +1,54 @@
+# RoR-Bot
+
+Discord bot for the Star Wars roleplay game. All data lives in the master Google Sheet.
+
+## Setup
+1. **Sheet:** set sharing to Restricted, then share it as Editor with the `client_email` in `credentials.json`. Enable the Google Sheets API and Drive API in that Google Cloud project.
+2. **Discord:** enable the Server Members Intent and decide on "Public Bot" (see Faction servers below). Invite with the `bot` and `applications.commands` scopes and these permissions: Manage Roles, Manage Nicknames, Kick, Ban, Moderate Members, View Channels, Send Messages, Embed Links. Drag the bot's role above every role it manages.
+3. **config.py:** fill in `DISCORD_TOKEN`, `ROBLOX_API`, `MAIN_GUILD_ID`. Keep `config.py` and `credentials.json` private.
+4. **Run:** `pip install -r requirements.txt`, `python setup_sheet.py`, `python bot.py`.
+5. **First commands:** `/settings staffrole` (Owner, Admin, Mod), `/settings logchannel`, `/server verifiedrole` (each server), `/division create`, `/server register`. Discord administrators of the main server count as Owner.
+
+**Faction servers:** players can only invite the bot if "Public Bot" is on. If you keep it off, you add it to each faction server yourself.
+
+### Roblox API key (Creator Dashboard > Open Cloud > API keys)
+Restrict it to universe `10796057075` and add your bot host's IP.
+
+| API | Permissions |
+| --- | --- |
+| User restrictions | `universe.user-restriction:read`, `universe.user-restriction:write` |
+| Messaging service | `universe-messaging-service:publish` |
+| Memory store sorted map | `memory-store.sorted-map:read` |
+
+### Game
+Put `roblox/RoRBridge.server.lua` in ServerScriptService as a Script, turn on `Players.BanningEnabled`, and publish. Test server commands in a live server, not Studio.
+
+## How it works
+- **Servers:** Main, Division (official battalions), Faction (player-run battalions) and Other (e.g. CIS). Community bans, kicks and timeouts apply in all of them.
+- **Divisions and factions:** a player can be in one of each. Staff run divisions. Players found and run their own factions, and join by invite.
+- **Permissions:** each command has a level (everyone, mod, admin, owner) plus optional extra roles. Edit the Permissions tab or use `/permissions`. Owner-only settings are locked.
+- **Bans:** `/ban game` is game only, temporary or permanent. `/ban community` is permanent, all servers and the game. Both are tracked in the Bans tab and the Players `Ban` column.
+- **Group sync:** give a division a Group ID and its ranks a group rank number, and `/verify` and `/update` set them from Roblox. Not tested, as there is no group yet.
+- Manual sheet edits are picked up within 30 seconds. Don't rename tabs or headers. Run only one copy of the bot.
+
+## Changelog
+### 0.1.0 (2026-12-27)
+- Sheet storage and `setup_sheet.py` (status colors and key on Index)
+- `/help`, `/settings`, `/verify`, `/unverify`, `/update`, `/profile`, `/status`, `/xp`
+- `/faction` (factions, ranks, assignment) and `/medal`
+- `/warn`, `/kick`, `/timeout`, `/ban`, `/unban`, `/check`
+- `/game servers|find|shutdown|ban|unban` and the in-game bridge script
+
+### 0.2.0 (2026-12-27)
+- Run `python setup_sheet.py` again: it adds the new tabs and columns
+- Divisions, player-owned factions with invites, server types
+- Editable command permissions
+- Game and community bans (replace `/ban`, `/unban`, `/game ban|unban`)
+- `/settings verifiedrole` moved to `/server verifiedrole`; new members get their roles on joining
+- Group rank sync for divisions
+
+### Not done yet
+Syncing ranks into the game, group moderation, inspections notifier, schedule updates, polls, global events, gamepasses, bot update notifications.
+
+### 0.2.1 (2026-12-27)
+- Fixed `setup_sheet.py` stopping on Google's write limit (429): it now waits, retries and uses fewer writes
