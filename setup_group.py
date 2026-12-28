@@ -1,5 +1,6 @@
 """Creates the chain of command in a Roblox group. Safe to run again: existing roles are kept."""
 import time
+from getpass import getpass
 
 import requests
 
@@ -7,17 +8,24 @@ import config
 
 CLOUD = "https://apis.roblox.com"
 GROUPS = "https://groups.roblox.com/v1/groups"
-OWNER, BASE = "The Force", "E0 | Cadet"  # these rename the group's existing owner and member roles
+# these rename the group's existing top (Admin) and member roles
+TOP, TOP_RANK, BASE = "The Force", 253, "E0 | Cadet"
+KEY = config.ROBLOX_GROUP_API
 
 # highest first (name, rank number)
 ROLES = [
+    ("--- Upper High Command ---", 254),
     ("Supreme Chancellor", 250), ("Vice Chancellor", 240), ("Supreme Commander", 235), ("Grand General", 230),
+    ("--- HICOM ---", 225),
     ("C4 | Grand Marshal", 220), ("C3 | Surface Marshal", 215), ("C2 | Marshal", 210),
     ("C1 | Regimental Commander", 205), ("Trial HICOM", 200),
+    ("--- Special Roles ---", 190),
     ("Head Management", 180), ("Management", 170), ("Management Intern", 160), ("Developer", 150),
+    ("--- Officer Corps ---", 100),
     ("O7 | Brigadier General", 95), ("O6 | Lieutenant Brigadier General", 90), ("O5 | Colonel", 85),
     ("O4 | Major", 80), ("O3 | Captain", 75), ("O2 | First Lieutenant", 70), ("O1 | Second Lieutenant", 65),
     ("OOT | Officer On Trial", 60),
+    ("--- Enlisted Ranks ---", 55),
     ("WO3 | Chief Warrant Officer", 50), ("WO2 | Upper Warrant Officer", 45), ("WO1 | Warrant Officer", 40),
     ("E5 | Sergeant Major", 35), ("E4 | Sergeant", 30), ("E3 | Corporal", 25), ("E2 | Private", 20),
     ("E1 | Trooper", 15),
@@ -26,7 +34,7 @@ ROLES = [
 
 def call(method, url, **kwargs):
     for _ in range(5):
-        res = requests.request(method, url, headers={"x-api-key": config.ROBLOX_API}, timeout=20, **kwargs)
+        res = requests.request(method, url, headers={"x-api-key": KEY}, timeout=20, **kwargs)
         if res.status_code != 429:
             return res
         time.sleep(int(res.headers.get("retry-after", 30)))
@@ -34,7 +42,7 @@ def call(method, url, **kwargs):
 
 
 def check_access(group_id):
-    info = requests.post(f"{CLOUD}/api-keys/v1/introspect", json={"apiKey": config.ROBLOX_API}, timeout=20)
+    info = requests.post(f"{CLOUD}/api-keys/v1/introspect", json={"apiKey": KEY}, timeout=20)
     if not info.ok:
         raise SystemExit(f"Roblox rejected the API key ({info.status_code}).")
     key = info.json()
@@ -53,7 +61,8 @@ def check_access(group_id):
     group = res.json()
     print(f"Group: {group['displayName']}")
     if group.get("owner") != f"users/{key.get('authorizedUserId')}":
-        print("Warning: the key's account doesn't own this group. It needs permission to manage roles.")
+        raise SystemExit(f"This key belongs to user {key.get('authorizedUserId')}, but the group owner is "
+                         f"{group.get('owner')}. Use a key made on the owner's account. Nothing changed.")
 
 
 def get_roles(group_id):
@@ -65,16 +74,16 @@ def get_roles(group_id):
 
 def build_plan(roles):
     """[(description, method, url path, body)]"""
-    owner = max(roles, key=lambda r: r["rank"])
+    top = next((r for r in roles if r["name"] == TOP), None) or max(roles, key=lambda r: r["rank"])
     base = next((r for r in roles if r.get("isBase")), min(roles, key=lambda r: r["rank"]))
-    if owner["id"] == base["id"]:
-        raise SystemExit("Couldn't tell the owner and member roles apart. Nothing changed.")
+    if top["id"] == base["id"]:
+        raise SystemExit("Couldn't tell the admin and member roles apart. Nothing changed.")
     plan = []
-    for role, name in ((owner, OWNER), (base, BASE)):
-        if role["name"] != name:
-            plan.append((f"rename '{role['name']}' to '{name}'", "PATCH", f"rolesets/{role['id']}",
-                         {"name": name, "rank": role["rank"]}))
-    have = {r["name"].casefold(): r for r in roles if r["id"] not in (owner["id"], base["id"])}
+    for role, name, rank in ((top, TOP, TOP_RANK), (base, BASE, base["rank"])):
+        if (role["name"], role["rank"]) != (name, rank):
+            plan.append((f"change '{role['name']}' to '{name}' (rank {rank})", "PATCH", f"rolesets/{role['id']}",
+                         {"name": name, "rank": rank}))
+    have = {r["name"].casefold(): r for r in roles if r["id"] not in (top["id"], base["id"])}
     # created highest first: each new role is placed just above the member role
     for name, rank in ROLES:
         old = have.get(name.casefold())
@@ -88,8 +97,10 @@ def build_plan(roles):
 
 
 def main():
-    if config.ROBLOX_API in ("", "None"):
-        raise SystemExit("Set ROBLOX_API in config.py.")
+    global KEY
+    KEY = getpass("Group owner's API key (Enter to use config.py): ").strip() or config.ROBLOX_GROUP_API
+    if KEY in ("", "None"):
+        raise SystemExit("No API key given.")
     group_id = input("Group ID: ").strip()
     if not group_id.isdigit():
         raise SystemExit("The group ID is just the number from the group's URL.")
