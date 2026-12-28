@@ -58,3 +58,8 @@ Syncing ranks into the game, group moderation, inspections notifier, schedule up
 
 ### 0.2.3 (2026-12-27)
 - Commands now sync to each server after login, and when the bot joins a new one, so they appear at once
+
+### 0.3.0 (2026-12-27)
+- `setup_group.py`: asks for a group ID, checks the API key, previews and then creates the chain of command
+- Uses Roblox's experimental role endpoints. Needs Group permissions (read, and role read/write) on the API key
+- Role permissions are not set by the script. Set them by hand from Developer upward
