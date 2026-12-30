@@ -105,3 +105,11 @@ First time: `/group link 178513657`, then `/autorole match`.
 - `/group roles|setrank|promote|demote|removerole|requests|accept|decline` take an optional `unit` (a division or
   subdivision with a group ID). Blank means the main group. `ROBLOX_GROUP_API` must cover that group
 - Every 2 minutes, new main group members get the Cadet rank, and verified ones get their Discord roles
+
+### 0.5.3 (2026-12-30)
+- Run `python setup_sheet.py` again (adds `Extra Divisions` and `Extra Factions`)
+- `/server verifiedrole` also takes `unverified_role`, removed on verifying and given to unverified joiners
+- With a main group linked, the verified role waits until the player is in that group
+- Ranked above Management Intern in the main group: may be in several factions and divisions.
+  Extras are kept if they are later demoted, until removed
+- `/faction leave` and `/division remove` can name which one

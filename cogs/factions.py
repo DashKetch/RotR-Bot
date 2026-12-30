@@ -3,13 +3,12 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
-from core import (allowed, gate, log, names, player, ranks_of, reply, safe_role, subs_of, subs_text, sync_member,
-                  unit_roles)
+from core import (allowed, can_multi, cells, gate, log, names, player, ranks_of, reply, safe_role, subs_of,
+                  subs_text, sync_member, unit_roles, units_in)
 from roblox import Fail
 from sheet import db
 
-# Divisions (one each), Subdivisions (any number) and Factions (one, player-run) share the Factions tab.
-COLS = {"Faction": ("Faction", "Rank"), "Division": ("Division", "Division Rank")}
+# Divisions, Subdivisions and player-run Factions share the Factions tab.
 Name = app_commands.Range[str, 1, 40]
 Text = app_commands.Range[str, 1, 200]
 
@@ -69,21 +68,34 @@ async def match_rank(unit, rank):
 
 async def members_of(kind, name):
     """[(row, rank)] for everyone in the unit."""
-    rows = await db.rows("Players")
-    if kind == "Subdivision":
-        return [(r, subs_of(r)[name]) for r in rows if name in subs_of(r)]
-    group_col, rank_col = COLS[kind]
-    return [(r, r[rank_col]) for r in rows if r[group_col] == name]
+    out = []
+    for row in await db.rows("Players"):
+        units = subs_of(row) if kind == "Subdivision" else units_in(row, kind)
+        if name in units:
+            out.append((row, units[name]))
+    return out
 
 
-async def set_member(i, kind, user_id, unit="", rank=""):
-    """Faction or division: put them in `unit`, or take them out when it's blank."""
-    group_col, rank_col = COLS[kind]
-    old = (await player(user_id)).get(group_col, "")
-    stale = {(await unit_roles()).get(old.casefold())} - {None}
-    await db.upsert("Players", {"Discord ID": user_id}, {group_col: unit, rank_col: rank})
-    await log(i.client, f"{kind} change", f"{i.user.mention} set <@{user_id}> to {unit or 'none'} {rank}")
-    return await sync_member(i.client, user_id, stale, [old] if old and old != unit else [])
+async def set_member(i, kind, user_id, unit="", rank="", drop=""):
+    """Add to `unit`, or with no unit take them out of `drop` (everything if blank)."""
+    data = await player(user_id)
+    old = units_in(data, kind)
+    units = dict(old)
+    if unit:
+        if units and unit not in units and not await can_multi(data):
+            units = {}  # only one allowed, so this is a transfer
+        units[unit] = rank
+    elif drop:
+        if units.pop(drop, None) is None:
+            raise Fail("They aren't in that one.")
+    else:
+        units = {}
+    gone = [n for n in old if n not in units]
+    roles = await unit_roles()
+    stale = {roles.get(n.casefold()) for n in gone} - {None}
+    await db.upsert("Players", {"Discord ID": user_id}, cells(kind, units))
+    await log(i.client, f"{kind} change", f"{i.user.mention} <@{user_id}>: {unit or 'removed ' + ', '.join(gone)} {rank}")
+    return await sync_member(i.client, user_id, stale, gone)
 
 
 async def set_sub(i, user_id, name, rank="", remove=False):
@@ -110,7 +122,9 @@ async def delete_unit(i, kind, unit):
             subs.pop(name, None)
             changes = {"Subdivisions": subs_text(subs)}
         else:
-            changes = dict.fromkeys(COLS[kind], "")
+            units = units_in(row, kind)
+            units.pop(name, None)
+            changes = cells(kind, units)
         await db.upsert("Players", {"Discord ID": row["Discord ID"]}, changes)
         await sync_member(i.client, int(row["Discord ID"]), stale, [name])
     await db.delete("Factions", Name=name)
@@ -163,7 +177,8 @@ class Invite(discord.ui.View):
         if i.user.id != self.member_id:
             return await i.response.send_message("This invite isn't for you.", ephemeral=True)
         await i.response.defer(ephemeral=True, thinking=True)
-        if (await player(i.user.id)).get("Faction"):
+        data = await player(i.user.id)
+        if data.get("Faction") and not await can_multi(data):
             return await reply(i, "Leave your current faction first, then press Join again.")
         if not await db.find("Factions", Name=self.faction, Type="Faction"):
             return await reply(i, "That faction no longer exists.")
@@ -177,8 +192,10 @@ class Faction(commands.GroupCog, group_name="faction"):
     async def create(self, i, name: Name, description: Text):
         await gate(i)
         data = await player(i.user.id)
-        if not data.get("Roblox ID") or data.get("Faction"):
+        if not data.get("Roblox ID") or (data.get("Faction") and not await can_multi(data)):
             raise Fail("You need to be verified and not already in a faction.")
+        if await db.find("Factions", **{"Owner ID": i.user.id}):
+            raise Fail("You already own a faction.")
         await add_unit(name, "Faction", **{"Description": description, "Owner ID": i.user.id})
         await set_member(i, "Faction", i.user.id, name)
         await reply(i, f"Created {name}. Run /faction linkserver inside your Discord server.")
@@ -194,7 +211,7 @@ class Faction(commands.GroupCog, group_name="faction"):
     async def transfer(self, i, member: discord.User):
         await gate(i)
         row = await owned(i)
-        if (await player(member.id)).get("Faction") != row["Name"]:
+        if row["Name"] not in units_in(await player(member.id), "Faction"):
             raise Fail("They must be in your faction.")
         if await db.find("Factions", **{"Owner ID": member.id}):
             raise Fail("They already own a faction.")
@@ -241,7 +258,7 @@ class Faction(commands.GroupCog, group_name="faction"):
     async def setrank(self, i, member: discord.User, rank: str):
         await gate(i)
         row = await owned(i)
-        if (await player(member.id)).get("Faction") != row["Name"]:
+        if row["Name"] not in units_in(await player(member.id), "Faction"):
             raise Fail("They aren't in your faction.")
         problems = await set_member(i, "Faction", member.id, row["Name"], await match_rank(row, rank))
         await reply(i, "\n".join(["Rank set.", *problems]))
@@ -250,19 +267,24 @@ class Faction(commands.GroupCog, group_name="faction"):
     async def kick(self, i, member: discord.User):
         await gate(i)
         row = await owned(i)
-        if member.id == i.user.id or (await player(member.id)).get("Faction") != row["Name"]:
+        if member.id == i.user.id:
             raise Fail("Pick another member of your faction.")
-        await set_member(i, "Faction", member.id)
+        await set_member(i, "Faction", member.id, drop=row["Name"])
         await reply(i, "Removed.")
 
-    @app_commands.command(description="Leave your faction")
-    async def leave(self, i):
+    @app_commands.command(description="Leave a faction")
+    @app_commands.autocomplete(faction=names("Factions", Type="Faction"))
+    async def leave(self, i, faction: str = ""):
         await gate(i)
-        if not (await player(i.user.id)).get("Faction"):
+        mine = units_in(await player(i.user.id), "Faction")
+        if not mine:
             raise Fail("You aren't in a faction.")
-        if await db.find("Factions", **{"Owner ID": i.user.id}):
+        if not faction and len(mine) > 1:
+            raise Fail("You're in several, so name the one to leave.")
+        name = (await get("Faction", faction or next(iter(mine))))["Name"]
+        if await db.find("Factions", **{"Owner ID": i.user.id, "Name": name}):
             raise Fail("Owners must /faction transfer or /faction delete first.")
-        await set_member(i, "Faction", i.user.id)
+        await set_member(i, "Faction", i.user.id, drop=name)
         await reply(i, "You left.")
 
     @app_commands.command(description="List factions, or show one")
@@ -332,10 +354,12 @@ class Division(commands.GroupCog, group_name="division"):
         problems = await set_member(i, "Division", member.id, unit["Name"], await match_rank(unit, rank))
         await reply(i, "\n".join([f"Assigned to {unit['Name']}.", *problems]))
 
-    @app_commands.command(description="Remove a player from their division")
-    async def remove(self, i, member: discord.User):
+    @app_commands.command(description="Remove a player from a division (all if none named)")
+    @app_commands.autocomplete(division=names("Factions", Type="Division"))
+    async def remove(self, i, member: discord.User, division: str = ""):
         await gate(i)
-        await set_member(i, "Division", member.id)
+        name = (await get("Division", division))["Name"] if division else ""
+        await set_member(i, "Division", member.id, drop=name)
         await reply(i, "Removed.")
 
     @app_commands.command(description="List divisions, or show one")

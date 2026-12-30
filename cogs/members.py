@@ -5,9 +5,9 @@ from discord import app_commands
 from discord.ext import commands
 
 import roblox
-from core import (active_bans, allowed, auto_role_ids, gate, log, need, outranks, player, refresh_ban, reply,
+from core import (active_bans, allowed, approved, auto_role_ids, gate, log, need, outranks, player, refresh_ban, reply,
                   save_player, stamp, sync_member, try_group_sync,
-                  unit_roles)
+                  unit_roles, setting)
 from roblox import Fail
 from sheet import db
 
@@ -43,8 +43,15 @@ class Confirm(discord.ui.View):
         except Fail as e:
             return await reply(i, str(e))
         self.stop()
-        await log(i.client, "Verified", f"{i.user.mention} is **{self.name}** ({self.roblox_id})", "members")
-        await reply(i, "\n".join([f"Verified as **{self.name}**. You can remove the words now.", *problems]))
+        if await approved(await player(i.user.id)):
+            title, text = "Verified", f"Verified as **{self.name}**."
+        else:
+            group_id = await setting("main_group")
+            title = "Linked, waiting for group"
+            text = (f"Linked to **{self.name}**. Join the group to finish: https://www.roblox.com/groups/{group_id}\n"
+                    "Your role arrives within 2 minutes of joining, or run /update.")
+        await log(i.client, title, f"{i.user.mention} is **{self.name}** ({self.roblox_id})", "members")
+        await reply(i, "\n".join([f"{text} You can remove the words now.", *problems]))
 
 
 class Members(commands.Cog):
@@ -96,7 +103,7 @@ class Members(commands.Cog):
             problems = await try_group_sync(target.id)
         problems += await sync_member(i.client, target.id)
         now = await player(target.id)
-        summary = " | ".join(f"{k}: {now[k]}" for k in ("Group Rank", "Division", "Subdivisions", "Faction") if now.get(k))
+        summary = " | ".join(f"{k}: {now[k]}" for k in ("Group Rank", "Division", "Extra Divisions", "Subdivisions", "Faction", "Extra Factions") if now.get(k))
         await reply(i, "\n".join(["Updated.", summary, *problems]))
 
     @app_commands.command(description="View a player's record")
@@ -106,7 +113,7 @@ class Members(commands.Cog):
         data = await player(target.id)
         medals = await db.rows("Player Medals", **{"Discord ID": target.id})
         embed = discord.Embed(title=target.display_name)
-        for key in ("Roblox Name", "Group Rank", "Division", "Division Rank", "Subdivisions", "Faction", "Rank", "XP", "Status", "Ban"):
+        for key in ("Roblox Name", "Group Rank", "Division", "Division Rank", "Extra Divisions", "Subdivisions", "Faction", "Rank", "Extra Factions", "XP", "Status", "Ban"):
             embed.add_field(name=key, value=data.get(key) or "None")
         embed.add_field(name="Medals", value=", ".join(m["Medal"] for m in medals)[:1024] or "None", inline=False)
         await i.followup.send(embed=embed)
@@ -145,8 +152,7 @@ class Members(commands.Cog):
     async def on_member_join(self, member):
         if any(b["Type"] == "Community" for b in await active_bans(member.id)):
             return await member.ban(reason="Community ban", delete_message_seconds=0)
-        if (await player(member.id)).get("Roblox ID"):
-            await sync_member(self.bot, member.id)
+        await sync_member(self.bot, member.id)  # gives the unverified or verified role
 
 
 async def setup(bot):

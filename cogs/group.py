@@ -155,6 +155,7 @@ class Group(commands.GroupCog, group_name="group"):
                 discord_id = int(row["Discord ID"])
                 if not await try_group_sync(discord_id):
                     await sync_member(self.bot, discord_id)
+                    await log(self.bot, "Verified", f"<@{discord_id}> joined the group", "members")
 
     @recruits.before_loop
     async def before_recruits(self):

@@ -106,17 +106,23 @@ class Server(commands.GroupCog, group_name="server"):
                             {"Server ID": i.guild_id, "Name": i.guild.name})
         await reply(i, f"Registered as {kind}.")
 
-    @app_commands.command(description="Set this server's verified role")
+    @app_commands.command(description="Set the role given on verifying, and the one taken away")
     @app_commands.guild_only()
-    async def verifiedrole(self, i, role: discord.Role):
+    async def verifiedrole(self, i, role: discord.Role, unverified_role: discord.Role = None):
         await gate(i)
         owns = await db.find("Factions", **{"Server ID": i.guild_id, "Owner ID": i.user.id})
         # "everyone" may run this command, so require faction owner or staff here
         if not owns and not await allowed(i, "server register"):
             raise Fail("Only this server's faction owner or staff can do that.")
-        await safe_role(role)
-        await db.upsert("Bot Settings", {"Server ID": i.guild_id, "Key": "verified_role"}, {"Value": role.id})
-        await reply(i, f"Verified role set to {role.mention}.")
+        if role == unverified_role:
+            raise Fail("Pick two different roles.")
+        text = []
+        for key, value in (("verified_role", role), ("unverified_role", unverified_role)):
+            if value:
+                await safe_role(value)
+                await db.upsert("Bot Settings", {"Server ID": i.guild_id, "Key": key}, {"Value": value.id})
+                text.append(f"{key.replace('_', ' ')}: {value.mention}")
+        await reply(i, "Saved " + ", ".join(text))
 
     @app_commands.command(name="list", description="List connected servers")
     async def show_all(self, i):

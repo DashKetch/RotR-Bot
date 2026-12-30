@@ -140,14 +140,36 @@ async def refresh_ban(discord_id):
         await save_player(discord_id, Ban=value)
 
 
-def subs_of(data):
-    """{subdivision: rank} from the Players cell 'Name: Rank; Other'."""
+KINDS = {"Faction": ("Faction", "Rank", "Extra Factions"),
+         "Division": ("Division", "Division Rank", "Extra Divisions")}
+
+
+def pairs(text):
+    """{unit: rank} from a cell like 'Name: Rank; Other'."""
     out = {}
-    for part in data.get("Subdivisions", "").split(";"):
+    for part in text.split(";"):
         name, _, rank = part.partition(":")
         if name.strip():
             out[name.strip()] = rank.strip()
     return out
+
+
+def subs_of(data):
+    return pairs(data.get("Subdivisions", ""))
+
+
+def units_in(data, kind):
+    """Every faction or division the player is in, main one first."""
+    name_col, rank_col, extra_col = KINDS[kind]
+    main = {data[name_col]: data.get(rank_col, "")} if data.get(name_col) else {}
+    return main | pairs(data.get(extra_col, ""))
+
+
+def cells(kind, units):
+    name_col, rank_col, extra_col = KINDS[kind]
+    items = list(units.items())
+    name, rank = items[0] if items else ("", "")
+    return {name_col: name, rank_col: rank, extra_col: subs_text(dict(items[1:]))}
 
 
 def subs_text(subs):
@@ -155,10 +177,25 @@ def subs_text(subs):
 
 
 def units_of(data):
-    """{unit name (lowercase): rank} for the faction, division and subdivisions."""
-    units = {data.get("Faction", ""): data.get("Rank", ""), data.get("Division", ""): data.get("Division Rank", ""),
-             **subs_of(data)}
-    return {name.casefold(): rank for name, rank in units.items() if name}
+    """{unit name (lowercase): rank} for every faction, division and subdivision."""
+    units = units_in(data, "Faction") | units_in(data, "Division") | subs_of(data)
+    return {name.casefold(): rank for name, rank in units.items()}
+
+
+async def can_multi(data):
+    """Anyone ranked above Management Intern may be in several factions and divisions."""
+    main = await setting("main_group")
+    if not main:
+        return False
+    ranks = roblox.chain(await roblox.group_roles(main))
+    intern = next((r for r in ranks if r["name"].casefold() == "management intern"), None)
+    held = {p.strip() for p in data.get("Group Roles", "").split(",")}
+    return bool(intern) and any(r["rank"] > intern["rank"] and r["id"] in held for r in ranks)
+
+
+async def approved(data):
+    """Linked, and in the main group if one is set."""
+    return bool(data.get("Roblox ID")) and (not await setting("main_group") or bool(data.get("Group Roles")))
 
 
 async def ranks_of(unit):
@@ -198,14 +235,27 @@ async def group_sync(discord_id):
         fields["Group Roles"] = ", ".join(sorted(held))
         fields["Group Rank"] = ranks[-1]["name"] if ranks else ""
 
-    for d in await db.rows("Factions", Type="Division"):
-        if d["Group ID"]:
-            rank = await group_rank_name(d["Group ID"], uid)
-            if rank is not None:
-                fields |= {"Division": d["Name"], "Division Rank": rank}
+    current = units_in(data, "Division")
+    multi = await can_multi(data | fields)
+    grouped = sorted((d for d in await db.rows("Factions", Type="Division") if d["Group ID"]),
+                     key=lambda d: d["Name"] != data.get("Division"))  # main division first
+    found = {}
+    for d in grouped:
+        rank = await group_rank_name(d["Group ID"], uid)
+        if rank is not None:
+            found[d["Name"]] = rank
+            if not multi:
                 break
-            if data.get("Division") == d["Name"]:  # left that division's group
-                fields |= {"Division": "", "Division Rank": ""}
+    linked = {d["Name"] for d in grouped}
+    if multi:
+        units = {n: found.get(n, r) for n, r in current.items() if n not in linked or n in found} | found
+    else:
+        extras = {n: r for n, r in current.items() if n != data.get("Division") and n not in found}
+        keep = data.get("Division")
+        main_unit = found or ({keep: current[keep]} if keep and keep not in linked else {})
+        units = main_unit | extras
+    if units != current:
+        fields |= cells("Division", units)
 
     subs = subs_of(data)
     for d in await db.rows("Factions", Type="Subdivision"):
@@ -301,9 +351,10 @@ async def sync_member(client, discord_id, stale=(), left=()):
                             add.add(role)
                     elif role.name.casefold() in ranks:
                         remove.add(role)
-        verified = guild.get_role(await server_setting(guild.id, "verified_role") or 0)
-        if verified:
-            (add if verified_player else remove).add(verified)
+        ok = await approved(data)
+        for key, wanted in (("verified_role", ok), ("unverified_role", not ok)):
+            if role := guild.get_role(await server_setting(guild.id, key) or 0):
+                (add if wanted else remove).add(role)
         try:
             if new := [r for r in add if r not in member.roles]:
                 await member.add_roles(*new)
