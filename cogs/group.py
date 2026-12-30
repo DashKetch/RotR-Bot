@@ -13,15 +13,29 @@ from roblox import Fail
 from sheet import db
 
 
-async def main_group():
-    group_id = await setting("main_group")
-    if not group_id:
-        raise Fail("No main group linked. Use /group link first.")
-    return group_id
+async def group_of(unit=""):
+    """(group_id, label) for a division or subdivision by name, or the main group when blank."""
+    if not unit:
+        group_id = await setting("main_group")
+        if not group_id:
+            raise Fail("No main group linked. Use /group link first.")
+        return group_id, "the main group"
+    row = await db.find("Factions", Name=unit)
+    if not row or row["Type"] not in ("Division", "Subdivision") or not row["Group ID"]:
+        raise Fail("That isn't a division or subdivision with a group ID. See /division edit.")
+    return row["Group ID"], row["Name"]
+
+
+async def unit_names(i, current):
+    return [app_commands.Choice(name=r["Name"], value=r["Name"]) for r in await db.rows("Factions")
+            if r["Type"] in ("Division", "Subdivision") and r["Group ID"]
+            and current.casefold() in r["Name"].casefold()][:25]
 
 
 async def group_role_names(i, current):
-    if not (group_id := await setting("main_group")):
+    try:
+        group_id, _ = await group_of(getattr(i.namespace, "unit", "") or "")
+    except Fail:
         return []
     ranks = roblox.chain(await roblox.group_roles(group_id))[::-1]
     return [app_commands.Choice(name=r["name"], value=r["name"])
@@ -65,14 +79,14 @@ async def chain_of_command(i, group_id, ranks, roblox_id, *numbers):
         raise Fail("You can only manage people and roles below your own group rank.")
 
 
-async def change(i, member, username, pick, remove=False):
+async def change(i, member, username, unit, pick, remove=False):
     """pick(ranks, held) chooses the role. Used by setrank, promote, demote and removerole."""
     await gate(i)
-    group_id = await main_group()
+    group_id, label = await group_of(unit)
     discord_id, roblox_id, name = await target_of(member, username)
     held = await roblox.member_roles(group_id, roblox_id)
     if held is None:
-        raise Fail(f"{name} isn't in the group.")
+        raise Fail(f"{name} isn't in {label}'s group.")
     ranks = roblox.chain(await roblox.group_roles(group_id))
     role = pick(ranks, held)
     if role["id"] == ranks[0]["id"] and remove:
@@ -90,7 +104,7 @@ async def change(i, member, username, pick, remove=False):
                 if old["id"] in held and old["id"] != role["id"] and not old["extra"]:
                     await roblox.set_role(group_id, roblox_id, old["id"], add=False)
 
-    text = f"{'Removed' if remove else 'Set'} **{role['name']}** for {name}."
+    text = f"{'Removed' if remove else 'Set'} **{role['name']}** for {name} in {label}."
     problems = []
     if discord_id:
         problems = await try_group_sync(discord_id) + await sync_member(i.client, discord_id)
@@ -112,12 +126,39 @@ class Group(commands.GroupCog, group_name="group"):
     def __init__(self, bot):
         self.bot = bot
         self.refresh.add_exception_type(Exception)
+        self.recruits.add_exception_type(Exception)
 
     async def cog_load(self):
         self.refresh.start()
+        self.recruits.start()
 
     async def cog_unload(self):
         self.refresh.cancel()
+        self.recruits.cancel()
+
+    @tasks.loop(minutes=2)
+    async def recruits(self):
+        """Gives new main group members the Cadet rank, and verified ones their Discord roles."""
+        if not (group_id := await setting("main_group")):
+            return
+        ranks = roblox.chain(await roblox.group_roles(group_id))
+        cadet = next((r for r in ranks if "cadet" in r["name"].casefold()), None)
+        players = {r["Roblox ID"]: r for r in await db.rows("Players") if r["Roblox ID"]}
+        for uid, held in (await roblox.all_members(group_id)).items():
+            # if Cadet is the group's base role, Roblox has already given it
+            if cadet and cadet != ranks[0] and held <= {ranks[0]["id"]}:
+                await roblox.set_role(group_id, uid, cadet["id"])
+                await log(self.bot, "New recruit", f"Gave {cadet['name']} to Roblox user {uid}")
+                await asyncio.sleep(1)
+            row = players.get(uid)
+            if row and not row.get("Group Rank"):
+                discord_id = int(row["Discord ID"])
+                if not await try_group_sync(discord_id):
+                    await sync_member(self.bot, discord_id)
+
+    @recruits.before_loop
+    async def before_recruits(self):
+        await self.bot.wait_until_ready()
 
     @tasks.loop(minutes=15)
     async def refresh(self):
@@ -148,48 +189,55 @@ class Group(commands.GroupCog, group_name="group"):
         await set_setting("main_group", group_id)
         await reply(i, f"Linked group {group_id} with {count} roles. Next: /autorole match")
 
-    @app_commands.command(description="List the group's roles")
-    async def roles(self, i):
+    @app_commands.command(description="List a group's roles")
+    @app_commands.autocomplete(unit=unit_names)
+    async def roles(self, i, unit: str = ""):
         await gate(i)
-        ranks = roblox.chain(await roblox.group_roles(await main_group()))[::-1]
+        group_id, _ = await group_of(unit)
+        ranks = roblox.chain(await roblox.group_roles(group_id))[::-1]
         await reply(i, "\n".join(f"{r['rank']}: {r['name']}{' (special)' if r['extra'] else ''}" for r in ranks))
 
     @app_commands.command(description="Give a member a group rank or special role")
-    @app_commands.autocomplete(role=group_role_names)
-    async def setrank(self, i, role: str, member: discord.User = None, username: str = ""):
-        await change(i, member, username, lambda ranks, held: by_name(ranks, role))
+    @app_commands.autocomplete(role=group_role_names, unit=unit_names)
+    async def setrank(self, i, role: str, username: str = "", member: discord.User = None, unit: str = ""):
+        await change(i, member, username, unit, lambda ranks, held: by_name(ranks, role))
 
     @app_commands.command(description="Move a member up one group rank")
-    async def promote(self, i, member: discord.User = None, username: str = ""):
-        await change(i, member, username, step(1))
+    @app_commands.autocomplete(unit=unit_names)
+    async def promote(self, i, username: str = "", member: discord.User = None, unit: str = ""):
+        await change(i, member, username, unit, step(1))
 
     @app_commands.command(description="Move a member down one group rank")
-    async def demote(self, i, member: discord.User = None, username: str = ""):
-        await change(i, member, username, step(-1))
+    @app_commands.autocomplete(unit=unit_names)
+    async def demote(self, i, username: str = "", member: discord.User = None, unit: str = ""):
+        await change(i, member, username, unit, step(-1))
 
     @app_commands.command(description="Remove a group role from a member")
-    @app_commands.autocomplete(role=group_role_names)
-    async def removerole(self, i, role: str, member: discord.User = None, username: str = ""):
-        await change(i, member, username, lambda ranks, held: by_name(ranks, role), remove=True)
+    @app_commands.autocomplete(role=group_role_names, unit=unit_names)
+    async def removerole(self, i, role: str, username: str = "", member: discord.User = None, unit: str = ""):
+        await change(i, member, username, unit, lambda ranks, held: by_name(ranks, role), remove=True)
 
     @app_commands.command(description="List pending join requests (first 20)")
-    async def requests(self, i):
+    @app_commands.autocomplete(unit=unit_names)
+    async def requests(self, i, unit: str = ""):
         await gate(i)
-        waiting = await roblox.join_requests(await main_group())
-        names = [(await roblox.user(uid))["name"] for _, uid in waiting]
+        group_id, _ = await group_of(unit)
+        names = [(await roblox.user(uid))["name"] for _, uid in await roblox.join_requests(group_id)]
         await reply(i, "\n".join(names) or "No pending requests.")
 
     @app_commands.command(description="Accept a join request")
-    async def accept(self, i, username: str):
-        await self._answer(i, username, True)
+    @app_commands.autocomplete(unit=unit_names)
+    async def accept(self, i, username: str, unit: str = ""):
+        await self._answer(i, username, unit, True)
 
     @app_commands.command(description="Decline a join request")
-    async def decline(self, i, username: str):
-        await self._answer(i, username, False)
+    @app_commands.autocomplete(unit=unit_names)
+    async def decline(self, i, username: str, unit: str = ""):
+        await self._answer(i, username, unit, False)
 
-    async def _answer(self, i, username, accept):
+    async def _answer(self, i, username, unit, accept):
         await gate(i)
-        group_id = await main_group()
+        group_id, label = await group_of(unit)
         roblox_id, name = await roblox.user_by_name(username)
         if accept and any(b["Type"] == "Community" for b in await active_bans(roblox_id=roblox_id)):
             raise Fail(f"{name} is community banned.")
@@ -197,7 +245,7 @@ class Group(commands.GroupCog, group_name="group"):
         if not waiting:
             raise Fail(f"No pending request from {name}.")
         await roblox.answer_request(group_id, waiting[0][0], accept)
-        text = f"{'Accepted' if accept else 'Declined'} {name}."
+        text = f"{'Accepted' if accept else 'Declined'} {name} for {label}."
         await log(i.client, "Join request", f"{i.user.mention}: {text}")
         await reply(i, text)
 
@@ -222,7 +270,7 @@ class AutoRole(commands.GroupCog, group_name="autorole"):
         await gate(i)
         in_main(i)
         await assignable(i, role)
-        group_id = await main_group()
+        group_id, _ = await group_of()
         rank = by_name(roblox.chain(await roblox.group_roles(group_id)), group_role)
         await db.upsert("Auto Roles", {"Group ID": group_id, "Group Role ID": rank["id"]},
                         {"Group Role": rank["name"], "Role ID": role.id})
@@ -245,7 +293,7 @@ class AutoRole(commands.GroupCog, group_name="autorole"):
     async def match(self, i, create_missing: bool = False):
         await gate(i)
         in_main(i)
-        group_id = await main_group()
+        group_id, _ = await group_of()
         done = {a["Group Role ID"] for a in await db.rows("Auto Roles", **{"Group ID": group_id})}
         new, skipped = [], []
         for rank in roblox.chain(await roblox.group_roles(group_id))[::-1]:

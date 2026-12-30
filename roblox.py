@@ -82,6 +82,18 @@ async def member_roles(group_id, user_id):
     return held | {ranks[0]["id"]} if ranks else held  # everyone has the base role
 
 
+async def all_members(group_id):
+    """{user_id: set of role IDs} for the whole group."""
+    out, params = {}, {"maxPageSize": 100}
+    while True:
+        data = await _request("GET", f"{GROUPS}/{int(group_id)}/memberships", group=True, params=params)
+        for m in data.get("groupMemberships", []):
+            out[m["user"].split("/")[-1]] = {p.split("/")[-1] for p in m.get("roles") or [m["role"]]}
+        if not data.get("nextPageToken"):
+            return out
+        params["pageToken"] = data["nextPageToken"]
+
+
 async def set_role(group_id, user_id, role_id, add=True):
     action = "assignRole" if add else "unassignRole"
     await _request("POST", f"{GROUPS}/{int(group_id)}/memberships/{int(user_id)}:{action}", group=True,

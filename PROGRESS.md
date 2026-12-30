@@ -100,3 +100,8 @@ First time: `/group link 178513657`, then `/autorole match`.
   subdivision. Verified roles moved to Bot Settings. Setup copies old data and asks before deleting
 - Ranks in division, subdivision and faction servers are matched to Discord roles by name
 - Added `/division edit`
+
+### 0.5.2 (2026-12-29)
+- `/group roles|setrank|promote|demote|removerole|requests|accept|decline` take an optional `unit` (a division or
+  subdivision with a group ID). Blank means the main group. `ROBLOX_GROUP_API` must cover that group
+- Every 2 minutes, new main group members get the Cadet rank, and verified ones get their Discord roles
