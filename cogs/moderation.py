@@ -239,7 +239,7 @@ class Moderation(commands.Cog):
         else:
             lines.append("Not verified.")
         lines.append(f"Division: {data.get('Division') or 'None'} | Faction: {data.get('Faction') or 'None'} | "
-                     f"Status: {data.get('Status') or 'None'}")
+                     f"Subdivisions: {data.get('Subdivisions') or 'None'} | Status: {data.get('Status') or 'None'}")
         for b in await active_bans(user.id, data.get("Roblox ID")):
             lines.append(f"ACTIVE {b['Type']} ban, expires {b['Expires'] or 'never'}")
         rows.sort(key=lambda r: int(r["Case"] or 0), reverse=True)

@@ -53,4 +53,50 @@ if index.get_all_values() in ([], [[]]):
 if index.acell("A1").value == "Status":  # also repairs a run that stopped partway
     index.batch_format([{"range": "A1:B1", "format": {"textFormat": {"bold": True}}}]
                        + [{"range": f"A{n}", "format": {"backgroundColor": c}} for n, (_, _, c) in enumerate(STATUS, start=2)])
+
+
+def records(ws):
+    values = ws.get_all_values()
+    return values[0], [dict(zip(values[0], line)) for line in values[1:] if any(line)]
+
+
+def put(ws, match, values):
+    header, rows = records(ws)
+    for n, row in enumerate(ws.get_all_values()[1:], start=2):
+        current = dict(zip(header, row))
+        if all(current.get(k) == str(v) for k, v in match.items()):
+            ws.batch_update([{"range": gspread.utils.rowcol_to_a1(n, header.index(k) + 1), "values": [[str(v)]]}
+                             for k, v in values.items()], value_input_option="RAW")
+            return
+    new = {**match, **values}
+    ws.append_row([str(new.get(h, "")) for h in header], value_input_option="RAW", table_range="A1")
+
+
+# 0.5.1 layout change
+factions, servers, settings = sheets["Factions"], sheets["Servers"], sheets["Bot Settings"]
+old = []
+header, units = records(factions)
+if "Role ID" in header:
+    for u in units:
+        if u.get("Type") == "Division" and u["Role ID"]:
+            put(servers, {"Linked To": u["Name"], "Type": "Division"}, {"Name": u["Name"], "Role ID": u["Role ID"]})
+    old.append(("Factions 'Role ID' column", lambda: factions.delete_columns(factions.row_values(1).index("Role ID") + 1)))
+header, rows = records(servers)
+if "Verified Role ID" in header:
+    for row in rows:
+        if row["Verified Role ID"] and row["Server ID"]:
+            put(settings, {"Server ID": row["Server ID"], "Key": "verified_role"}, {"Value": row["Verified Role ID"]})
+    old.append(("Servers 'Verified Role ID' column", lambda: servers.delete_columns(servers.row_values(1).index("Verified Role ID") + 1)))
+if "Ranks" in sheets:
+    _, ranks = records(sheets["Ranks"])
+    for u in units:
+        mine = sorted((r for r in ranks if r["Faction"] == u["Name"]), key=lambda r: int(r["Order"] or 0), reverse=True)
+        if mine and not u.get("Ranks"):
+            put(factions, {"Name": u["Name"]}, {"Ranks": "; ".join(r["Rank"] for r in mine)})
+    old.append(("Ranks tab", lambda: book.del_worksheet(sheets["Ranks"])))
+if old:
+    print("Data has been copied. No longer used:", ", ".join(name for name, _ in old))
+    if input("Type yes to delete them: ").strip().lower() == "yes":
+        for _, delete in old:
+            delete()
 print("Done.")

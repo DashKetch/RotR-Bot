@@ -90,3 +90,13 @@ First time: `/group link 178513657`, then `/autorole match`.
 - `python convert_coc.py chains/name.txt` makes a roles file; `setup_group.py` asks for it (Enter keeps the main list)
 - Converter rules: short lines ending in `:` become separators, `@Name` becomes a role, `CO - @Name` becomes `CO | Name`,
   first role renames Admin, last renames Member. Squadron and Special sections are additive roles
+
+### 0.5.1 (2026-12-29)
+- **Before starting:** turn on **Message Content Intent** in the Developer Portal, then run `python setup_sheet.py`
+- `/subdivision create|edit|delete|assign|remove|view|addrank|delrank`; players can be in any number
+- `/update` covers main group, division and subdivision groups, and roles in every server
+- `/readroles <message ID or link>` makes a `setup_group.py` roles file from the roles mentioned
+- Sheet: removed the Ranks tab and Factions `Role ID`. Servers `Role ID` is the main server role of a division or
+  subdivision. Verified roles moved to Bot Settings. Setup copies old data and asks before deleting
+- Ranks in division, subdivision and faction servers are matched to Discord roles by name
+- Added `/division edit`

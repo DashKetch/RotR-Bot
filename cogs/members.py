@@ -6,7 +6,8 @@ from discord.ext import commands
 
 import roblox
 from core import (active_bans, allowed, auto_role_ids, gate, log, need, outranks, player, refresh_ban, reply,
-                  save_player, stamp, sync_member, try_group_sync)
+                  save_player, stamp, sync_member, try_group_sync,
+                  unit_roles)
 from roblox import Fail
 from sheet import db
 
@@ -70,7 +71,7 @@ class Members(commands.Cog):
             await outranks(i, target.id)
         if not (await player(target.id)).get("Roblox ID"):
             raise Fail("Not verified.")
-        stale = await auto_role_ids()
+        stale = await auto_role_ids() | set((await unit_roles()).values())
         await save_player(target.id, Roblox_ID="", Roblox_Name="", Verified_At="", Group_Rank="", Group_Roles="")
         await refresh_ban(target.id)
         problems = await sync_member(i.client, target.id, stale)
@@ -82,7 +83,7 @@ class Members(commands.Cog):
                     pass
         await reply(i, "\n".join(["Unlinked.", *problems]))
 
-    @app_commands.command(description="Refresh Roblox name, group rank and roles")
+    @app_commands.command(description="Refresh all group ranks, divisions and Discord roles")
     @app_commands.guild_only()
     async def update(self, i, member: discord.Member = None):
         await gate(i)
@@ -93,7 +94,10 @@ class Members(commands.Cog):
         if data.get("Roblox ID"):
             await save_player(target.id, Roblox_Name=(await roblox.user(data["Roblox ID"]))["name"])
             problems = await try_group_sync(target.id)
-        await reply(i, "\n".join(["Updated.", *problems, *await sync_member(i.client, target.id)]))
+        problems += await sync_member(i.client, target.id)
+        now = await player(target.id)
+        summary = " | ".join(f"{k}: {now[k]}" for k in ("Group Rank", "Division", "Subdivisions", "Faction") if now.get(k))
+        await reply(i, "\n".join(["Updated.", summary, *problems]))
 
     @app_commands.command(description="View a player's record")
     async def profile(self, i, member: discord.User = None):
@@ -102,7 +106,7 @@ class Members(commands.Cog):
         data = await player(target.id)
         medals = await db.rows("Player Medals", **{"Discord ID": target.id})
         embed = discord.Embed(title=target.display_name)
-        for key in ("Roblox Name", "Group Rank", "Division", "Division Rank", "Faction", "Rank", "XP", "Status", "Ban"):
+        for key in ("Roblox Name", "Group Rank", "Division", "Division Rank", "Subdivisions", "Faction", "Rank", "XP", "Status", "Ban"):
             embed.add_field(name=key, value=data.get(key) or "None")
         embed.add_field(name="Medals", value=", ".join(m["Medal"] for m in medals)[:1024] or "None", inline=False)
         await i.followup.send(embed=embed)

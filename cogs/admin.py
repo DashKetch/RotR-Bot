@@ -89,35 +89,33 @@ class Permissions(commands.GroupCog, group_name="permissions"):
 
 
 class Server(commands.GroupCog, group_name="server"):
-    @app_commands.command(description="Register this server as a division or other server")
-    @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in ("Division", "Other")])
+    @app_commands.command(description="Register this server as a division, subdivision or other server")
+    @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in ("Division", "Subdivision", "Other")])
     async def register(self, i, kind: str, linked_to: str = ""):
         await gate(i)
         if i.guild_id == config.MAIN_GUILD_ID:
             raise Fail("This is the main server.")
-        if kind == "Division":
-            row = await db.find("Factions", Name=linked_to, Type="Division")
+        if kind == "Other":
+            await db.upsert("Servers", {"Server ID": i.guild_id}, {"Name": i.guild.name, "Type": kind})
+        else:
+            row = await db.find("Factions", Name=linked_to, Type=kind)
             if not row:
-                raise Fail("Put an existing division's name in linked_to.")
-            linked_to = row["Name"]
-            await db.upsert("Factions", {"Name": linked_to}, {"Server ID": i.guild_id})
-        await db.upsert("Servers", {"Server ID": i.guild_id},
-                        {"Name": i.guild.name, "Type": kind, "Linked To": linked_to})
+                raise Fail(f"Put an existing {kind.lower()}'s name in linked_to.")
+            await db.upsert("Factions", {"Name": row["Name"]}, {"Server ID": i.guild_id})
+            await db.upsert("Servers", {"Linked To": row["Name"], "Type": kind},
+                            {"Server ID": i.guild_id, "Name": i.guild.name})
         await reply(i, f"Registered as {kind}.")
 
     @app_commands.command(description="Set this server's verified role")
     @app_commands.guild_only()
     async def verifiedrole(self, i, role: discord.Role):
         await gate(i)
-        server = await db.find("Servers", **{"Server ID": i.guild_id}) or {}
         owns = await db.find("Factions", **{"Server ID": i.guild_id, "Owner ID": i.user.id})
         # "everyone" may run this command, so require faction owner or staff here
         if not owns and not await allowed(i, "server register"):
             raise Fail("Only this server's faction owner or staff can do that.")
         await safe_role(role)
-        kind = server.get("Type") or ("Main" if i.guild_id == config.MAIN_GUILD_ID else "Other")
-        await db.upsert("Servers", {"Server ID": i.guild_id},
-                        {"Name": i.guild.name, "Type": kind, "Verified Role ID": role.id})
+        await db.upsert("Bot Settings", {"Server ID": i.guild_id, "Key": "verified_role"}, {"Value": role.id})
         await reply(i, f"Verified role set to {role.mention}.")
 
     @app_commands.command(name="list", description="List connected servers")

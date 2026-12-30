@@ -10,7 +10,7 @@ from core import DEFAULTS
 from roblox import Fail
 from sheet import db
 
-COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group", "logs"]
+COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group", "logs", "coc"]
 
 
 class Tree(app_commands.CommandTree):
@@ -30,6 +30,7 @@ class Bot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
         intents.members = True
+        intents.message_content = True  # for /readroles
         super().__init__(command_prefix=commands.when_mentioned, intents=intents, tree_cls=Tree,
                          allowed_mentions=discord.AllowedMentions.none())
 

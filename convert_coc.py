@@ -52,19 +52,76 @@ def parse(text):
     return items
 
 
+SEPARATOR = re.compile(r"([-=_~+*•·─━═—–▬▭▰✦✧★☆|/\\])(\s?\1){2,}")
+
+
+def separator_title(text):
+    """The name inside a line or role like '--- HICOM ---' or '═══ Officers ═══', else None."""
+    if not SEPARATOR.search(text):
+        return None
+    title = " ".join(re.sub(r"[^\w\s&'()|/]|_", " ", text).split()).strip(" |/")
+    return title if title and len(title.split()) <= 5 else None
+
+
+def parse_message(content, server_roles):
+    """server_roles: [(id, name)] highest first. Returns the same items as parse()."""
+    names = {str(i): name for i, name in server_roles}
+    if not re.search(r"<@&\d+>", content):
+        return parse(content)
+    found, header, marked = [], None, False
+    for line in content.splitlines():
+        mentions = re.findall(r"<@&(\d+)>", line)
+        if not mentions:
+            clean = line.strip(" >*#•")
+            short = clean.endswith(":") and len(clean.split()) <= 5 and clean.lower() != "chain of command:"
+            title = separator_title(line) or (clean.rstrip(":") if short else None)
+            header = title or header
+        for ident in mentions:
+            name = names.get(ident)
+            if not name:
+                continue
+            if title := separator_title(name):
+                header = title
+            else:
+                found.append((ident, name, header))
+                marked = marked or bool(header)
+                header = None
+    if not marked:  # nothing in the message, so use the separator roles above each one in the server
+        above, current = {}, None
+        for ident, name in server_roles:
+            current = separator_title(name) or current
+            above[str(ident)] = current
+        last, updated = None, []
+        for ident, name, _ in found:
+            title = above.get(ident)
+            updated.append((ident, name, title if title != last else None))
+            last = title
+        found = updated
+
+    items, seen = [], set()
+    for _, name, title in found:
+        if title and title.casefold() not in seen:
+            seen.add(title.casefold())
+            items.append((True, f"--- {title} ---"))
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            items.append((False, name))
+    return items
+
+
 def build(items):
     roles = [name for is_header, name in items if not is_header]
     if len(roles) < 2:
-        raise SystemExit("Found fewer than two @roles.")
+        raise ValueError("Found fewer than two @roles.")
     if len({r.casefold() for _, r in items}) != len(items):
-        raise SystemExit("Two roles or headers have the same name. Roblox needs unique names.")
+        raise ValueError("Two roles or headers have the same name. Roblox needs unique names.")
     top, base = roles[0], roles[-1]  # these rename the group's Admin and Member roles
     middle = [(h, n) for h, n in items if n not in (top, base)]
     above = 1 if items[0][0] else 0  # header over the top role
     if above:
         middle = middle[1:]
     if len(middle) > 250:
-        raise SystemExit("Too many roles for one group.")
+        raise ValueError("Too many roles for one group.")
     step = max(1, 251 // (len(middle) + 1))
     ranks = [[name, 1 + step * (len(middle) - n)] for n, (_, name) in enumerate(middle)]
     if above:
@@ -76,7 +133,10 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python convert_coc.py list.txt")
     source = Path(sys.argv[1])
-    data = build(parse(source.read_text(encoding="utf-8-sig")))
+    try:
+        data = build(parse(source.read_text(encoding="utf-8-sig")))
+    except ValueError as e:
+        raise SystemExit(str(e))
     target = source.with_suffix(".json")
     target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"253  {data['top']}  (renames Admin)")
