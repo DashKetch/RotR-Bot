@@ -32,12 +32,13 @@ class Settings(commands.GroupCog, group_name="settings"):
         await reply(i, f"{level.title()} role set to {role.mention}.")
 
     @app_commands.command(description="Set the log channel (run in main server)")
-    async def logchannel(self, i, channel: discord.TextChannel):
+    @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in ("moderation", "commands", "members")])
+    async def logchannel(self, i, channel: discord.TextChannel, kind: str = "moderation"):
         await gate(i)
         if i.guild_id != config.MAIN_GUILD_ID:
             raise Fail("Run this in the main server.")
-        await set_setting("log_channel", channel.id)
-        await reply(i, f"Logging to {channel.mention}.")
+        await set_setting("log_channel" if kind == "moderation" else f"log_channel_{kind}", channel.id)
+        await reply(i, f"{kind.title()} logs go to {channel.mention}.")
 
     @app_commands.command(description="Show bot settings")
     async def show(self, i):

@@ -1,4 +1,5 @@
 import logging
+from logging.handlers import RotatingFileHandler
 
 import discord
 from discord import app_commands
@@ -9,7 +10,7 @@ from core import DEFAULTS
 from roblox import Fail
 from sheet import db
 
-COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group"]
+COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group", "logs"]
 
 
 class Tree(app_commands.CommandTree):
@@ -20,6 +21,7 @@ class Tree(app_commands.CommandTree):
         else:
             logging.error("Command failed", exc_info=cause)
             text = "Something went wrong. Check the bot console."
+        i.client.dispatch("app_failed", i, text)
         send = i.followup.send if i.response.is_done() else i.response.send_message
         await send(text[:2000], ephemeral=True)
 
@@ -72,5 +74,8 @@ class Bot(commands.Bot):
 if __name__ == "__main__":
     if not config.MAIN_GUILD_ID:
         raise SystemExit("Set MAIN_GUILD_ID in config.py")
+    handler = RotatingFileHandler("bot.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.getLogger().addHandler(handler)
     db.connect()
     Bot().run(config.DISCORD_TOKEN, root_logger=True)

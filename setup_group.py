@@ -1,5 +1,7 @@
 """Creates the chain of command in a Roblox group. Safe to run again: existing roles are kept."""
+import json
 import time
+from pathlib import Path
 
 import requests
 
@@ -75,6 +77,9 @@ def build_plan(roles):
     """[(description, method, url path, body)]"""
     top = next((r for r in roles if r["name"] == TOP), None) or max(roles, key=lambda r: r["rank"])
     base = next((r for r in roles if r.get("isBase")), min(roles, key=lambda r: r["rank"]))
+    if top["name"] not in (TOP, "Admin"):
+        raise SystemExit(f"This group already has its own roles (top: '{top['name']}'). "
+                         "Is it the right group? Nothing changed.")
     if top["id"] == base["id"]:
         raise SystemExit("Couldn't tell the admin and member roles apart. Nothing changed.")
     plan = []
@@ -95,6 +100,15 @@ def build_plan(roles):
     return plan
 
 
+def load_chain():
+    """Swaps in a file made by convert_coc.py; Enter keeps the main group's list."""
+    global TOP, TOP_RANK, BASE, ROLES
+    path = input("Roles file (Enter for the main chain of command): ").strip().strip('"')
+    if path:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        TOP, TOP_RANK, BASE, ROLES = data["top"], data["top_rank"], data["base"], data["roles"]
+
+
 def main():
     if KEY in ("", "None"):
         raise SystemExit("Set ROBLOX_GROUP_API in config.py.")
@@ -102,6 +116,7 @@ def main():
     if not group_id.isdigit():
         raise SystemExit("The group ID is just the number from the group's URL.")
     check_access(group_id)
+    load_chain()
     plan = build_plan(get_roles(group_id))
     if not plan:
         return print("Everything is already set up.")

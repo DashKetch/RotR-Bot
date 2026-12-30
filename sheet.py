@@ -20,6 +20,7 @@ TABS = {
     "Permissions": ["Command", "Level", "Allowed Roles"],
     "Moderation Log": ["Case", "Date", "Action", "Discord ID", "Roblox ID", "Moderator ID", "Reason"],
     "Gamepasses": ["Gamepass ID", "Name"],
+    "Command Log": ["Date", "User ID", "User", "Server", "Command", "Arguments", "Result"],
 }
 TTL = 30  # seconds before manual edits to the sheet are picked up
 

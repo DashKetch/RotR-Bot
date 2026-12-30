@@ -242,8 +242,10 @@ async def sync_member(client, discord_id, stale=()):
     return problems
 
 
-async def log(client, action, text):
-    channel = client.get_channel(await setting("log_channel") or 0)
+async def log(client, action, text, kind="moderation"):
+    """'commands' and 'members' logs only post if they have their own channel."""
+    key = "log_channel" if kind == "moderation" else f"log_channel_{kind}"
+    channel = client.get_channel(await setting(key) or 0)
     if channel:
         await channel.send(embed=discord.Embed(title=action, description=text[:4000]).set_footer(text=stamp()))
 

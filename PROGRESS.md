@@ -82,3 +82,11 @@ First time: `/group link 178513657`, then `/autorole match`.
 
 ### 0.4.1 (2026-12-29)
 - Fixed `/verify` never finding the words: the profile text is now read through Open Cloud with `ROBLOX_API`
+
+### 0.5.0 (2026-12-29)
+- Run `python setup_sheet.py` again for the new Command Log tab
+- Every slash command is recorded (tab and `bot.log`), including refused and failed ones
+- Optional channels: `/settings logchannel <channel> commands` and `members` (joins, leaves, bans, verifications)
+- `python convert_coc.py chains/name.txt` makes a roles file; `setup_group.py` asks for it (Enter keeps the main list)
+- Converter rules: short lines ending in `:` become separators, `@Name` becomes a role, `CO - @Name` becomes `CO | Name`,
+  first role renames Admin, last renames Member. Squadron and Special sections are additive roles

@@ -5,7 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import roblox
-from core import (active_bans, allowed, auto_role_ids, gate, need, outranks, player, refresh_ban, reply,
+from core import (active_bans, allowed, auto_role_ids, gate, log, need, outranks, player, refresh_ban, reply,
                   save_player, stamp, sync_member, try_group_sync)
 from roblox import Fail
 from sheet import db
@@ -42,6 +42,7 @@ class Confirm(discord.ui.View):
         except Fail as e:
             return await reply(i, str(e))
         self.stop()
+        await log(i.client, "Verified", f"{i.user.mention} is **{self.name}** ({self.roblox_id})", "members")
         await reply(i, "\n".join([f"Verified as **{self.name}**. You can remove the words now.", *problems]))
 
 
