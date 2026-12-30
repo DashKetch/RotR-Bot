@@ -79,3 +79,6 @@ Syncing ranks into the game, group moderation, inspections notifier, schedule up
 - `/check` lists the player's groups
 
 First time: `/group link 178513657`, then `/autorole match`.
+
+### 0.4.1 (2026-12-29)
+- Fixed `/verify` never finding the words: the profile text is now read through Open Cloud with `ROBLOX_API`

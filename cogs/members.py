@@ -31,8 +31,8 @@ class Confirm(discord.ui.View):
     async def confirm(self, i, button):
         await i.response.defer(ephemeral=True, thinking=True)
         try:
-            profile = await roblox.user(self.roblox_id)
-            if self.code not in profile.get("description", ""):
+            text = await roblox.about(self.roblox_id)
+            if self.code not in " ".join(text.lower().split()):  # ignore capitals and line breaks
                 raise Fail("I can't see the words in your About section yet. Save it and try again.")
             await check_link(self.roblox_id, i.user.id)
             await save_player(i.user.id, Roblox_ID=self.roblox_id, Roblox_Name=self.name, Verified_At=stamp())

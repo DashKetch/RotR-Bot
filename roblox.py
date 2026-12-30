@@ -108,6 +108,12 @@ async def user_groups(user_id):
     return [(g["group"]["name"], g["role"]["name"]) for g in data["data"]]
 
 
+async def about(user_id):
+    """Profile About text. The public users endpoint stopped returning it in August 2026."""
+    data = await _request("GET", f"https://apis.roblox.com/cloud/v2/users/{int(user_id)}", cloud=True)
+    return data.get("about", "")
+
+
 async def set_ban(user_id, active, reason, seconds=0):
     url = f"{CLOUD}/user-restrictions/{int(user_id)}"
     restriction = {"active": active}
