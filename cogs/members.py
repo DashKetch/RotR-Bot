@@ -5,8 +5,8 @@ from discord import app_commands
 from discord.ext import commands
 
 import roblox
-from core import (active_bans, allowed, gate, group_sync, need, outranks, player, refresh_ban, reply,
-                  save_player, stamp, sync_member)
+from core import (active_bans, allowed, auto_role_ids, gate, need, outranks, player, refresh_ban, reply,
+                  save_player, stamp, sync_member, try_group_sync)
 from roblox import Fail
 from sheet import db
 
@@ -37,8 +37,8 @@ class Confirm(discord.ui.View):
             await check_link(self.roblox_id, i.user.id)
             await save_player(i.user.id, Roblox_ID=self.roblox_id, Roblox_Name=self.name, Verified_At=stamp())
             await refresh_ban(i.user.id)
-            await group_sync(i.user.id)
-            problems = await sync_member(i.client, i.user.id)
+            problems = await try_group_sync(i.user.id)
+            problems += await sync_member(i.client, i.user.id)
         except Fail as e:
             return await reply(i, str(e))
         self.stop()
@@ -69,9 +69,10 @@ class Members(commands.Cog):
             await outranks(i, target.id)
         if not (await player(target.id)).get("Roblox ID"):
             raise Fail("Not verified.")
-        await save_player(target.id, Roblox_ID="", Roblox_Name="", Verified_At="")
+        stale = await auto_role_ids()
+        await save_player(target.id, Roblox_ID="", Roblox_Name="", Verified_At="", Group_Rank="", Group_Roles="")
         await refresh_ban(target.id)
-        problems = await sync_member(i.client, target.id)
+        problems = await sync_member(i.client, target.id, stale)
         for guild in i.client.guilds:
             if m := guild.get_member(target.id):
                 try:
@@ -87,11 +88,11 @@ class Members(commands.Cog):
         target = member or i.user
         if target != i.user:
             await need(i, "update others")
-        data = await player(target.id)
+        data, problems = await player(target.id), []
         if data.get("Roblox ID"):
             await save_player(target.id, Roblox_Name=(await roblox.user(data["Roblox ID"]))["name"])
-            await group_sync(target.id)
-        await reply(i, "\n".join(["Updated.", *await sync_member(i.client, target.id)]))
+            problems = await try_group_sync(target.id)
+        await reply(i, "\n".join(["Updated.", *problems, *await sync_member(i.client, target.id)]))
 
     @app_commands.command(description="View a player's record")
     async def profile(self, i, member: discord.User = None):
@@ -100,7 +101,7 @@ class Members(commands.Cog):
         data = await player(target.id)
         medals = await db.rows("Player Medals", **{"Discord ID": target.id})
         embed = discord.Embed(title=target.display_name)
-        for key in ("Roblox Name", "Division", "Division Rank", "Faction", "Rank", "XP", "Status", "Ban"):
+        for key in ("Roblox Name", "Group Rank", "Division", "Division Rank", "Faction", "Rank", "XP", "Status", "Ban"):
             embed.add_field(name=key, value=data.get(key) or "None")
         embed.add_field(name="Medals", value=", ".join(m["Medal"] for m in medals)[:1024] or "None", inline=False)
         await i.followup.send(embed=embed)

@@ -30,7 +30,7 @@ for name, header in TABS.items():
     # IDs must stay text, or Sheets rounds long Discord IDs typed by hand
     formats = []
     for i, title in enumerate(ws.row_values(1)):
-        if title.endswith(("ID", "By")) or title in ("Value", "Allowed Roles"):
+        if title.endswith(("ID", "By")) or title in ("Value", "Allowed Roles", "Group Roles"):
             col = gspread.utils.rowcol_to_a1(2, i + 1).rstrip("2")
             formats.append({"range": f"{col}2:{col}", "format": {"numberFormat": {"type": "TEXT"}}})
     if formats:

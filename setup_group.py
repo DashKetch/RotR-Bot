@@ -1,6 +1,5 @@
 """Creates the chain of command in a Roblox group. Safe to run again: existing roles are kept."""
 import time
-from getpass import getpass
 
 import requests
 
@@ -10,7 +9,7 @@ CLOUD = "https://apis.roblox.com"
 GROUPS = "https://groups.roblox.com/v1/groups"
 # these rename the group's existing top (Admin) and member roles
 TOP, TOP_RANK, BASE = "The Force", 253, "E0 | Cadet"
-KEY = config.ROBLOX_GROUP_API
+KEY = getattr(config, "ROBLOX_GROUP_API", "None")
 
 # highest first (name, rank number)
 ROLES = [
@@ -97,10 +96,8 @@ def build_plan(roles):
 
 
 def main():
-    global KEY
-    KEY = getpass("Group owner's API key (Enter to use config.py): ").strip() or config.ROBLOX_GROUP_API
     if KEY in ("", "None"):
-        raise SystemExit("No API key given.")
+        raise SystemExit("Set ROBLOX_GROUP_API in config.py.")
     group_id = input("Group ID: ").strip()
     if not group_id.isdigit():
         raise SystemExit("The group ID is just the number from the group's URL.")

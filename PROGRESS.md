@@ -67,3 +67,15 @@ Syncing ranks into the game, group moderation, inspections notifier, schedule up
 ### 0.3.1 (2026-12-27)
 - Group setup needs the group owner's API key (asked for at start, not saved)
 - Added section separator roles. The Force (renamed Admin) moves to rank 253
+
+### 0.4.0 (2026-12-28)
+- Run `python setup_sheet.py` again for the new Auto Roles tab and Players columns
+- All group features use `ROBLOX_GROUP_API` (needs `group:read` and `group:write`; `setup_group.py` also needs `group.role:read` and `group.role:write`)
+- `/group link|roles|setrank|promote|demote|removerole|requests|accept|decline`
+- `/autorole add|remove|list|match`: Discord roles follow group roles, checked on verify, `/update` and every 15 minutes
+- Division group ranks now sync through the group key. Add each division group to that key
+- Ranking follows chain of command: below your own group rank only (bot owners exempt)
+- Community bans strip group roles. API keys can't kick or ban from a group, so do that on Roblox
+- `/check` lists the player's groups
+
+First time: `/group link 178513657`, then `/autorole match`.

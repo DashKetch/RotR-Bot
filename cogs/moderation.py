@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import roblox
-from core import (active_bans, gate, log, outranks, player, refresh_ban, reply, stamp)
+from core import active_bans, gate, log, outranks, player, refresh_ban, reply, stamp, strip_ranks
 from roblox import Fail
 from sheet import db
 
@@ -123,6 +123,8 @@ class Bans(commands.GroupCog, group_name="ban"):
             return True
         lines = [await everywhere(i.client, act)]
         lines.append(await game(roblox_id, True, reason) if roblox_id else "No Roblox account known, so no game ban.")
+        if roblox_id:
+            lines.append(await strip_ranks(roblox_id))
         await reply(i, "\n".join(lines))
 
     @app_commands.command(description="Lift a community ban")
@@ -228,6 +230,12 @@ class Moderation(commands.Cog):
             lines.append(f"Roblox: {profile['name']} ({data['Roblox ID']}), created {profile['created'][:10]}")
             known = {r["Case"] for r in rows}
             rows += [r for r in await db.rows("Moderation Log", **{"Roblox ID": data["Roblox ID"]}) if r["Case"] not in known]
+            try:
+                groups = await roblox.user_groups(data["Roblox ID"])
+                shown = "; ".join(f"{name} ({role})" for name, role in groups[:10])
+                lines.append(f"Groups ({len(groups)}): {shown[:600]}")
+            except Fail as e:
+                lines.append(f"Couldn't read groups: {e}")
         else:
             lines.append("Not verified.")
         lines.append(f"Division: {data.get('Division') or 'None'} | Faction: {data.get('Faction') or 'None'} | "

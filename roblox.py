@@ -1,4 +1,5 @@
 import json
+import time
 
 import aiohttp
 
@@ -11,12 +12,14 @@ class Fail(Exception):
     """An error whose message is safe to show the user."""
 
 
-async def _request(method, url, cloud=False, **kwargs):
+async def _request(method, url, cloud=False, group=False, **kwargs):
     headers = {}
-    if cloud:
-        if config.ROBLOX_API in ("", "None"):
-            raise Fail("No Roblox API key is set in config.py.")
-        headers["x-api-key"] = config.ROBLOX_API
+    if cloud or group:
+        name = "ROBLOX_GROUP_API" if group else "ROBLOX_API"
+        key = getattr(config, name, "None")
+        if key in ("", "None"):
+            raise Fail(f"{name} is not set in config.py.")
+        headers["x-api-key"] = key
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
         async with session.request(method, url, headers=headers, **kwargs) as res:
             if res.status >= 400:
@@ -36,10 +39,73 @@ async def user(user_id):
     return await _request("GET", f"https://users.roblox.com/v1/users/{int(user_id)}")
 
 
-async def group_ranks(user_id):
-    """{group_id: rank number} for every group the user is in."""
+_roles = {}  # group_id -> (time, roles)
+GROUPS = "https://apis.roblox.com/cloud/v2/groups"
+
+
+async def group_roles(group_id):
+    """[{id, name, rank}], cached for a minute."""
+    cached = _roles.get(group_id)
+    if cached and time.monotonic() - cached[0] < 60:
+        return cached[1]
+    out, params = [], {"maxPageSize": 20}
+    while True:
+        data = await _request("GET", f"{GROUPS}/{int(group_id)}/roles", group=True, params=params)
+        out += [{"id": str(r["id"]), "name": r["displayName"], "rank": r.get("rank", 0)} for r in data["groupRoles"]]
+        if not data.get("nextPageToken"):
+            break
+        params["pageToken"] = data["nextPageToken"]
+    _roles[group_id] = (time.monotonic(), out)
+    return out
+
+
+def chain(roles):
+    """Real roles, lowest first. Separators are dropped; Special Roles are flagged 'extra'."""
+    section, out = "", []
+    for r in sorted(roles, key=lambda r: -r["rank"]):
+        if r["name"].startswith("---"):
+            section = r["name"].lower()
+        elif r["rank"] > 0:
+            out.append({**r, "extra": "special" in section})
+    return out[::-1]
+
+
+async def member_roles(group_id, user_id):
+    """Set of role IDs the user holds, or None if they aren't in the group."""
+    data = await _request("GET", f"{GROUPS}/{int(group_id)}/memberships", group=True,
+                          params={"filter": f"user == 'users/{int(user_id)}'"})
+    if not data.get("groupMemberships"):
+        return None
+    member = data["groupMemberships"][0]
+    held = {path.split("/")[-1] for path in member.get("roles") or [member["role"]]}
+    ranks = chain(await group_roles(group_id))
+    return held | {ranks[0]["id"]} if ranks else held  # everyone has the base role
+
+
+async def set_role(group_id, user_id, role_id, add=True):
+    action = "assignRole" if add else "unassignRole"
+    await _request("POST", f"{GROUPS}/{int(group_id)}/memberships/{int(user_id)}:{action}", group=True,
+                   json={"role": f"groups/{group_id}/roles/{role_id}"})
+
+
+async def join_requests(group_id, user_id=None):
+    """[(request_id, user_id)]"""
+    params = {"maxPageSize": 20}
+    if user_id:
+        params["filter"] = f"user == 'users/{int(user_id)}'"
+    data = await _request("GET", f"{GROUPS}/{int(group_id)}/join-requests", group=True, params=params)
+    return [(r["path"].split("/")[-1], r["user"].split("/")[-1]) for r in data.get("groupJoinRequests", [])]
+
+
+async def answer_request(group_id, request_id, accept):
+    action = "accept" if accept else "decline"
+    await _request("POST", f"{GROUPS}/{int(group_id)}/join-requests/{request_id}:{action}", group=True, json={})
+
+
+async def user_groups(user_id):
+    """Every group the user is in (public endpoint, no key needed)."""
     data = await _request("GET", f"https://groups.roblox.com/v2/users/{int(user_id)}/groups/roles")
-    return {str(g["group"]["id"]): g["role"]["rank"] for g in data["data"]}
+    return [(g["group"]["name"], g["role"]["name"]) for g in data["data"]]
 
 
 async def set_ban(user_id, active, reason, seconds=0):

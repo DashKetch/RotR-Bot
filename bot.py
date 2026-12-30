@@ -9,7 +9,7 @@ from core import DEFAULTS
 from roblox import Fail
 from sheet import db
 
-COGS = ["members", "admin", "factions", "medals", "moderation", "game"]
+COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group"]
 
 
 class Tree(app_commands.CommandTree):
@@ -51,9 +51,10 @@ class Bot(commands.Bot):
 
     async def on_ready(self):
         logging.info("Logged in as %s (application %s), in %d server(s)", self.user, self.application_id, len(self.guilds))
-        if self.synced_once:
+        if self.synced_once:  # on_ready fires again after reconnects
             return
         self.synced_once = True
+        # remove older global copies so nothing is listed twice
         await self.http.bulk_upsert_global_commands(self.application_id, [])
         for guild in self.guilds:
             await self.sync_guild(guild)

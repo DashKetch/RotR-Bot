@@ -9,7 +9,8 @@ import config
 TABS = {
     "Bot Settings": ["Server ID", "Key", "Value"],
     "Players": ["Discord ID", "Roblox ID", "Roblox Name", "Faction", "Rank", "XP", "Status", "Verified At",
-                "Division", "Division Rank", "Ban"],
+                "Division", "Division Rank", "Ban", "Group Rank", "Group Roles"],
+    "Auto Roles": ["Group ID", "Group Role ID", "Group Role", "Role ID"],
     "Medals": ["Name", "Description", "Image URL"],
     "Player Medals": ["Discord ID", "Medal", "Awarded By", "Date"],
     "Factions": ["Name", "Description", "Role ID", "Group ID", "Type", "Owner ID", "Server ID"],

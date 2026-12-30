@@ -21,10 +21,12 @@ _BY_LEVEL = {
                 "faction transfer|faction linkserver|faction addrank|faction delrank|faction invite|"
                 "faction setrank|faction kick|faction leave|faction view|division view|server verifiedrole",
     "mod": "unverify others|update others|status|warn|kick|timeout|check|ban game|ban liftgame|"
-           "medal award|medal remove|division assign|division remove|game servers|game find|server list",
+           "medal award|medal remove|division assign|division remove|game servers|game find|server list|"
+           "group roles|group requests|group accept|group decline|autorole list",
     "admin": "xp|ban community|ban liftcommunity|medal create|medal edit|medal delete|division create|"
              "division delete|division addrank|division delrank|game shutdown|faction override|"
-             "server register|settings logchannel|settings show|permissions list",
+             "server register|settings logchannel|settings show|permissions list|group link|group setrank|"
+             "group promote|group demote|group removerole|autorole add|autorole remove|autorole match",
     "owner": "settings staffrole|permissions set|permissions allow|permissions unallow",
 }
 DEFAULTS = {cmd: level for level, cmds in _BY_LEVEL.items() for cmd in cmds.split("|")}
@@ -132,19 +134,72 @@ async def refresh_ban(discord_id):
 
 
 async def group_sync(discord_id):
-    """Sets division and rank from Roblox group ranks, for divisions that have a Group ID."""
+    """Reads Roblox group roles into the player's record. sync_member then applies them."""
     data = await player(discord_id)
-    linked = [d for d in await db.rows("Factions", Type="Division") if d["Group ID"]]
-    if not linked or not data.get("Roblox ID"):
+    uid = data.get("Roblox ID")
+    if not uid:
         return
-    mine = await roblox.group_ranks(data["Roblox ID"])
-    division = next((d for d in linked if d["Group ID"] in mine), None)
-    if division:
-        ranks = await db.rows("Ranks", Faction=division["Name"])
-        rank = next((r["Rank"] for r in ranks if r["Group Rank"] == str(mine[division["Group ID"]])), "")
-        await save_player(discord_id, Division=division["Name"], Division_Rank=rank)
-    elif data.get("Division") in [d["Name"] for d in linked]:  # left the group
-        await save_player(discord_id, Division="", Division_Rank="")
+    fields = {}
+    if main := await setting("main_group"):
+        held = await roblox.member_roles(main, uid) or set()
+        ranks = [r for r in roblox.chain(await roblox.group_roles(main)) if r["id"] in held and not r["extra"]]
+        if len(ranks) > 1:
+            held = held - {ranks[0]["id"]}  # Cadet only while they hold no higher rank
+        fields["Group Roles"] = ", ".join(sorted(held))
+        fields["Group Rank"] = ranks[-1]["name"] if ranks else ""
+
+    linked = [d for d in await db.rows("Factions", Type="Division") if d["Group ID"]]
+    for d in linked:
+        held = await roblox.member_roles(d["Group ID"], uid)
+        if held is None:
+            if data.get("Division") == d["Name"]:  # left that division's group
+                fields |= {"Division": "", "Division Rank": ""}
+            continue
+        numbers = {str(r["rank"]) for r in await roblox.group_roles(d["Group ID"]) if r["id"] in held}
+        ranks = sorted((r for r in await db.rows("Ranks", Faction=d["Name"]) if r["Group Rank"] in numbers),
+                       key=lambda r: int(r["Group Rank"]))
+        fields |= {"Division": d["Name"], "Division Rank": ranks[-1]["Rank"] if ranks else ""}
+        break
+
+    if any(str(data.get(k, "")) != v for k, v in fields.items()):
+        await db.upsert("Players", {"Discord ID": discord_id}, fields)
+
+
+async def try_group_sync(discord_id):
+    """Like group_sync, but returns problems instead of failing the whole command."""
+    try:
+        await group_sync(discord_id)
+        return []
+    except Fail as e:
+        return [f"Group sync failed: {e}"]
+
+
+async def auto_role_ids():
+    return set().union(*(ids(a["Role ID"]) for a in await db.rows("Auto Roles")))
+
+
+async def strip_ranks(roblox_id):
+    """Removes all group roles and pending join requests. API keys can't kick or group-ban."""
+    groups = [d["Group ID"] for d in await db.rows("Factions", Type="Division") if d["Group ID"]]
+    if main := await setting("main_group"):
+        groups.insert(0, main)
+    removed, failed = 0, []
+    for group_id in groups:
+        try:
+            ranks = roblox.chain(await roblox.group_roles(group_id))
+            held = await roblox.member_roles(group_id, roblox_id)
+            for r in ranks[1:]:
+                if held and r["id"] in held:
+                    await roblox.set_role(group_id, roblox_id, r["id"], add=False)
+                    removed += 1
+            for request_id, _ in await roblox.join_requests(group_id, roblox_id):
+                await roblox.answer_request(group_id, request_id, accept=False)
+        except Fail as e:
+            failed.append(f"group {group_id}: {e}")
+    if not groups:
+        return "No groups linked."
+    return (f"Removed {removed} group role(s). Kick or ban them from the group on Roblox by hand."
+            + (f" Problems: {'; '.join(failed)}" if failed else ""))
 
 
 async def sync_member(client, discord_id, stale=()):
@@ -153,6 +208,11 @@ async def sync_member(client, discord_id, stale=()):
     groups, ranks = await db.rows("Factions"), await db.rows("Ranks")
     managed = set(stale).union(*(ids(r["Role ID"]) for r in groups + ranks))
     wanted = set()
+    if data.get("Roblox ID"):  # never strip hand-given roles from unverified members
+        held = ids(data.get("Group Roles", ""))
+        auto = await db.rows("Auto Roles")
+        managed |= await auto_role_ids()
+        wanted = wanted.union(*(ids(a["Role ID"]) for a in auto if ids(a["Group Role ID"]) & held))
     for group_col, rank_col in (("Faction", "Rank"), ("Division", "Division Rank")):
         name = (data.get(group_col) or "").casefold()
         rank = (data.get(rank_col) or "").casefold()
