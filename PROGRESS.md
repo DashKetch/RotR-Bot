@@ -113,3 +113,17 @@ First time: `/group link 178513657`, then `/autorole match`.
 - Ranked above Management Intern in the main group: may be in several factions and divisions.
   Extras are kept if they are later demoted, until removed
 - `/faction leave` and `/division remove` can name which one
+
+### 0.5.4 (2026-12-30)
+- Developer commands, saved to the separate dev sheet. Share it as Editor with the service account; tabs are made on start
+- `/log change|list|view|edit|delete|release|channel`, `/bug report|list|update`, `/todo add|list|update`
+- Only members with role `1587081366221095025` can use them (not changeable through `/permissions`)
+- Files are re-posted to the dev log channel and the sheet keeps the message link, as Discord file links expire.
+  The bot needs Send Messages, Embed Links and Attach Files there
+
+### 0.5.5 (2026-12-30)
+- Dev commands work for the developer role or any role above it
+- `/log` posts and records go to the dev log channel, `/todo` to the todo channel, releases to the release channel,
+  bugs to the dev log channel
+- The role and channels are saved in the master sheet's Bot Settings (`dev_role`, `dev_*_channel`).
+  `/log channel` changes a channel. The dev sheet's `Settings` tab is no longer used and can be deleted

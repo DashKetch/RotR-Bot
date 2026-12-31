@@ -30,17 +30,36 @@ def _same(row, match):
 
 
 class Store:
-    def __init__(self):
+    def __init__(self, tabs=TABS, url=None, create=False):
+        self.tabs, self.url, self.create = tabs, url or config.MASTER_SHEET, create
         self.sheets, self.cache = {}, {}
         self.lock = asyncio.Lock()
 
     def connect(self):
         client = gspread.service_account(filename=config.PATH_TO_GOOGLE_CREDENTIALS,
                                          http_client=gspread.BackOffHTTPClient)  # retries rate limits
-        self.sheets = {ws.title: ws for ws in client.open_by_url(config.MASTER_SHEET).worksheets()}
-        missing = [t for t in TABS if t not in self.sheets]
-        if missing:
+        book = client.open_by_url(self.url)
+        sheets = {ws.title: ws for ws in book.worksheets()}
+        missing = [t for t in self.tabs if t not in sheets]
+        if missing and not self.create:
             raise SystemExit(f"Missing tabs {missing}. Run: python setup_sheet.py")
+        if self.create:  # this sheet sets itself up, without touching existing data
+            for name, header in self.tabs.items():
+                ws = sheets.get(name) or book.add_worksheet(name, rows=1000, cols=len(header))
+                if not ws.get_all_values() or ws.get_all_values() == [[]]:
+                    ws.update(values=[header], range_name="A1", value_input_option="RAW")
+                    ws.format("1:1", {"textFormat": {"bold": True}})
+                    ws.freeze(rows=1)
+                elif missing_columns := [h for h in header if h not in ws.row_values(1)]:
+                    first = ws.row_values(1)
+                    if set(first) - set(header):  # not a tab the bot made
+                        raise RuntimeError(f"Tab '{name}' already has other data. Rename it and restart.")
+                    if len(first) + len(missing_columns) > ws.col_count:
+                        ws.add_cols(len(first) + len(missing_columns) - ws.col_count)
+                    ws.update(values=[missing_columns], value_input_option="RAW",
+                              range_name=rowcol_to_a1(1, len(first) + 1))
+                sheets[name] = ws
+        self.sheets = sheets
 
     async def _load(self, tab, fresh=False):
         cached = self.cache.get(tab)
@@ -113,12 +132,25 @@ class Store:
             self.cache.pop(tab, None)
             return len(hits)
 
-    async def log_case(self, values):
+    async def add_numbered(self, tab, column, values):
+        """Appends a row with the next free number in `column` and returns it."""
         async with self.lock:
-            header, rows = await self._load("Moderation Log", fresh=True)
-            case = max((int(r["Case"]) for r in rows if r["Case"].isdigit()), default=0) + 1
-            await self._append("Moderation Log", header, {**values, "Case": case})
-            return case
+            header, rows = await self._load(tab, fresh=True)
+            number = max((int(r[column]) for r in rows if r[column].isdigit()), default=0) + 1
+            await self._append(tab, header, {**values, column: number})
+            return number
 
+    async def log_case(self, values):
+        return await self.add_numbered("Moderation Log", "Case", values)
+
+
+DEV_TABS = {
+    "Changes": ["ID", "Date", "Author ID", "Author", "Summary", "Description", "Files", "Post", "Version"],
+    "Bugs": ["ID", "Date", "Author", "Title", "Details", "Priority", "Status", "Assignee ID", "Post"],
+    "Todo": ["ID", "Date", "Author", "Title", "Details", "Priority", "Status", "Assignee ID", "Post"],
+}
+DEV_URL = getattr(config, "DEV_SHEET",
+                  "https://docs.google.com/spreadsheets/d/17X-xxmE31UHyQt7UUkRN76V2H8VhNn3WVgeOI4mnW6I/edit")
 
 db = Store()
+dev = Store(DEV_TABS, DEV_URL, create=True)

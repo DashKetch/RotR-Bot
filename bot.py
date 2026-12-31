@@ -10,7 +10,7 @@ from core import DEFAULTS
 from roblox import Fail
 from sheet import db
 
-COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group", "logs", "coc"]
+COGS = ["members", "admin", "factions", "medals", "moderation", "game", "group", "logs", "coc", "dev"]
 
 
 class Tree(app_commands.CommandTree):

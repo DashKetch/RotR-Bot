@@ -76,8 +76,24 @@ async def tier(client, user_id):
     return 0
 
 
+DEV_ROLE_ID = getattr(config, "DEV_ROLE_ID", 1587081366221095025)
+DEV_GROUPS = ("log", "bug", "todo")
+
+
+async def is_dev(client, user_id):
+    """Holds the developer role or any role above it."""
+    role_id = await setting("dev_role") or DEV_ROLE_ID
+    for guild in client.guilds:
+        if role := guild.get_role(role_id):
+            member = guild.get_member(user_id)
+            return bool(member) and (member.id == guild.owner_id or member.top_role >= role)
+    return False
+
+
 async def allowed(i, command=None):
     command = command or i.command.qualified_name
+    if command.split()[0] in DEV_GROUPS:  # developer role only, even for bot owners
+        return await is_dev(i.client, i.user.id)
     level, extra = DEFAULTS.get(command, "owner"), set()
     if command not in LOCKED and (row := await db.find("Permissions", Command=command)):
         level = row["Level"].strip().lower()
