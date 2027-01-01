@@ -133,3 +133,7 @@ First time: `/group link 178513657`, then `/autorole match`.
 - Policy: HICOM and High Command get member and moderation permissions. Main group: Management and up get them too, and
   Developer gets creation permissions. Trial HICOM gets none in division groups, but does in the main group as it
   ranks above Management. The top role is left alone
+
+### 0.5.7 (2027-01-01)
+- `check_permissions.py` now applies the policy after you type `yes`, using `group.role:write`. Each change is read back,
+  it stops if anything unexpected changes, and lists what's left to switch by hand
