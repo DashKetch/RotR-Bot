@@ -127,3 +127,9 @@ First time: `/group link 178513657`, then `/autorole match`.
   bugs to the dev log channel
 - The role and channels are saved in the master sheet's Bot Settings (`dev_role`, `dev_*_channel`).
   `/log channel` changes a channel. The dev sheet's `Settings` tab is no longer used and can be deleted
+
+### 0.5.6 (2027-01-01)
+- `python check_permissions.py`: lists the role permission switches to change in any group (API keys can't set them)
+- Policy: HICOM and High Command get member and moderation permissions. Main group: Management and up get them too, and
+  Developer gets creation permissions. Trial HICOM gets none in division groups, but does in the main group as it
+  ranks above Management. The top role is left alone
